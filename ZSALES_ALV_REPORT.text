@@ -1,0 +1,189 @@
+*&---------------------------------------------------------------*
+*& Report ZSALES_ALV_REPORT
+*&---------------------------------------------------------------*
+*& Simple ALV Report - Sales Order Overview
+*& Shows: Sales Order No, Customer, Order Date, Net Value, Currency
+*&---------------------------------------------------------------*
+REPORT zsales_alv_report.
+
+TABLES: vbak, kna1.
+
+*----------------------------------------------------------------*
+* Types
+*----------------------------------------------------------------*
+TYPES: BEGIN OF ty_sales,
+         vbeln TYPE vbak-vbeln,   " Sales Order Number
+         kunnr TYPE vbak-kunnr,   " Customer Number
+         name1 TYPE kna1-name1,   " Customer Name
+         audat TYPE vbak-audat,   " Order Date
+         netwr TYPE vbak-netwr,   " Net Value
+         waerk TYPE vbak-waerk,   " Currency
+       END OF ty_sales.
+
+*----------------------------------------------------------------*
+* Data Declarations
+*----------------------------------------------------------------*
+DATA: gt_sales    TYPE TABLE OF ty_sales,
+      gs_sales    TYPE ty_sales,
+      gt_fieldcat TYPE slis_t_fieldcat_alv,
+      gs_fieldcat TYPE slis_fieldcat_alv,
+      gt_layout   TYPE slis_layout_alv.
+
+*----------------------------------------------------------------*
+* Selection Screen
+*----------------------------------------------------------------*
+SELECTION-SCREEN BEGIN OF BLOCK b1 WITH FRAME TITLE TEXT-001.
+SELECT-OPTIONS: s_vbeln FOR vbak-vbeln,
+                s_kunnr FOR vbak-kunnr,
+                s_audat FOR vbak-audat,
+                s_vkorg FOR vbak-vkorg.
+SELECTION-SCREEN END OF BLOCK b1.
+
+*----------------------------------------------------------------*
+* INITIALIZATION
+*----------------------------------------------------------------*
+INITIALIZATION.
+  s_audat-sign   = 'I'.
+  s_audat-option = 'BT'.
+  s_audat-low    = sy-datum - 30.
+  s_audat-high   = sy-datum.
+  APPEND s_audat.
+
+*----------------------------------------------------------------*
+* START-OF-SELECTION
+*----------------------------------------------------------------*
+START-OF-SELECTION.
+  PERFORM fetch_sales_data.
+
+  IF gt_sales IS INITIAL.
+    MESSAGE 'No sales orders found for selection' TYPE 'I'.
+    LEAVE TO SCREEN 0.
+  ENDIF.
+
+*----------------------------------------------------------------*
+* END-OF-SELECTION
+*----------------------------------------------------------------*
+END-OF-SELECTION.
+  PERFORM build_fieldcat.
+  PERFORM display_alv.
+
+*&---------------------------------------------------------------*
+*&      Form  FETCH_SALES_DATA
+*&---------------------------------------------------------------*
+FORM fetch_sales_data.
+
+  TYPES: BEGIN OF ty_vbak_fetch,
+           vbeln TYPE vbak-vbeln,
+           kunnr TYPE vbak-kunnr,
+           audat TYPE vbak-audat,
+           netwr TYPE vbak-netwr,
+           waerk TYPE vbak-waerk,
+         END OF ty_vbak_fetch.
+
+  DATA: lt_vbak TYPE TABLE OF ty_vbak_fetch,
+        ls_vbak TYPE ty_vbak_fetch.
+
+  TYPES: BEGIN OF ty_kna1_fetch,
+           kunnr TYPE kna1-kunnr,
+           name1 TYPE kna1-name1,
+         END OF ty_kna1_fetch.
+
+  DATA: lt_kna1 TYPE TABLE OF ty_kna1_fetch,
+        ls_kna1 TYPE ty_kna1_fetch.
+
+  REFRESH gt_sales.
+
+  SELECT vbeln kunnr audat netwr waerk
+    FROM vbak
+    INTO TABLE lt_vbak
+    WHERE vbeln IN s_vbeln
+      AND kunnr IN s_kunnr
+      AND audat IN s_audat
+      AND vkorg IN s_vkorg.
+
+  IF lt_vbak IS INITIAL.
+    EXIT.
+  ENDIF.
+
+  SELECT kunnr name1
+    FROM kna1
+    INTO TABLE lt_kna1
+    FOR ALL ENTRIES IN lt_vbak
+    WHERE kunnr = lt_vbak-kunnr.
+
+  LOOP AT lt_vbak INTO ls_vbak.
+    CLEAR gs_sales.
+    gs_sales-vbeln = ls_vbak-vbeln.
+    gs_sales-kunnr = ls_vbak-kunnr.
+    gs_sales-audat = ls_vbak-audat.
+    gs_sales-netwr = ls_vbak-netwr.
+    gs_sales-waerk = ls_vbak-waerk.
+
+    READ TABLE lt_kna1 INTO ls_kna1 WITH KEY kunnr = ls_vbak-kunnr.
+    IF sy-subrc = 0.
+      gs_sales-name1 = ls_kna1-name1.
+    ENDIF.
+
+    APPEND gs_sales TO gt_sales.
+  ENDLOOP.
+
+ENDFORM.
+
+*&---------------------------------------------------------------*
+*&      Form  BUILD_FIELDCAT
+*&---------------------------------------------------------------*
+FORM build_fieldcat.
+
+  CLEAR gt_fieldcat.
+
+  CLEAR gs_fieldcat.
+  gs_fieldcat-fieldname = 'VBELN'.
+  gs_fieldcat-seltext_m = 'Sales Order'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  CLEAR gs_fieldcat.
+  gs_fieldcat-fieldname = 'KUNNR'.
+  gs_fieldcat-seltext_m = 'Customer No.'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  CLEAR gs_fieldcat.
+  gs_fieldcat-fieldname = 'NAME1'.
+  gs_fieldcat-seltext_m = 'Customer Name'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  CLEAR gs_fieldcat.
+  gs_fieldcat-fieldname = 'AUDAT'.
+  gs_fieldcat-seltext_m = 'Order Date'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  CLEAR gs_fieldcat.
+  gs_fieldcat-fieldname = 'NETWR'.
+  gs_fieldcat-seltext_m = 'Net Value'.
+  gs_fieldcat-cfieldname = 'WAERK'.
+  gs_fieldcat-do_sum     = 'X'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+  CLEAR gs_fieldcat.
+  gs_fieldcat-fieldname = 'WAERK'.
+  gs_fieldcat-seltext_m = 'Currency'.
+  APPEND gs_fieldcat TO gt_fieldcat.
+
+ENDFORM.
+
+*&---------------------------------------------------------------*
+*&      Form  DISPLAY_ALV
+*&---------------------------------------------------------------*
+FORM display_alv.
+
+  gt_layout-zebra      = 'X'.
+  gt_layout-colwidth_optimize = 'X'.
+
+  CALL FUNCTION 'REUSE_ALV_GRID_DISPLAY'
+    EXPORTING
+      i_callback_program = sy-repid
+      is_layout           = gt_layout
+      it_fieldcat          = gt_fieldcat
+    TABLES
+      t_outtab            = gt_sales.
+
+ENDFORM.
